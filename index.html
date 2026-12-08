@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111016">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Popping Coach</title>
+<style>
+:root{--bg:#111016;--card:#1b1a23;--line:#322f40;--tx:#f1eef8;--mut:#a29db5;--acc:#c6ff3d;--bad:#ff5d73;--mid:#ffc247}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}
+header,main{max-width:1200px;margin:auto;padding:12px 16px}
+h1{margin:0;font-size:26px;letter-spacing:-.5px}h1 span{color:var(--acc)}
+h2{font-size:16px;margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.grid[hidden]{display:none}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+button,select,input,.btn{font:inherit;color:var(--tx);background:#292736;border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+button,.btn{cursor:pointer}
+button.primary,nav button.on{background:var(--acc);color:#14180a;border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.4;cursor:default}
+input[type=number]{width:80px}input[type=range]{padding:0}
+.stage{position:relative;background:#000;border-radius:8px;overflow:hidden;min-height:220px;display:flex;align-items:center;justify-content:center}
+.stage canvas{width:100%;max-height:70vh;object-fit:contain;display:block}
+.big{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:110px;font-weight:800;color:var(--acc);text-shadow:0 0 20px #000;pointer-events:none}
+.score{font-size:52px;font-weight:800;line-height:1}
+ul{padding-left:18px;margin:8px 0}.mut{color:var(--mut);font-size:13px}
+.bar{display:grid;grid-template-columns:140px 1fr 44px;gap:8px;align-items:center;font-size:13px}
+.bar i{display:block;height:8px;border-radius:4px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}.thumbs figure{margin:0;width:110px;cursor:pointer;font-size:12px}.thumbs img{width:100%;border-radius:6px}
+[hidden]{display:none!important}
+#status{color:var(--mid)}
+.hud{position:absolute;left:6px;top:6px;right:6px;z-index:2;font-size:12px;pointer-events:none;line-height:1.3}
+.chip,.hn{display:inline-block;background:rgba(0,0,0,.62);border-radius:6px;padding:2px 7px;margin:0 4px 4px 0}
+#hudLast .chip,#hudLast .hn{border:1px solid var(--line)}
+.bigRef .stage canvas{max-height:85vh}
+.legend{font-size:12px;color:var(--mut)}.legend b{color:#ff2d46}
+video.off{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+.lib{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.lib b{flex:1;min-width:140px;overflow-wrap:anywhere}
+a{color:var(--acc)}
+@media(max-width:760px){
+ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+ header{padding-top:calc(10px + env(safe-area-inset-top))}h1{font-size:21px}
+ header nav{position:fixed;left:0;right:0;bottom:0;margin:0;z-index:5;background:var(--card);border-top:1px solid var(--line);flex-wrap:nowrap;gap:4px;padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
+ header nav button{flex:1;font-size:12px;padding:10px 2px;min-width:0}
+ main{padding:8px}.grid{gap:8px}.card{padding:8px}
+ button,select,input,.btn{min-height:44px}input[type=checkbox]{min-height:0}input[type=file]{max-width:100%}
+ .stage{min-height:150px}.stage canvas{max-height:42vh}
+ body.dancing .grid{position:fixed;inset:0;z-index:10;background:var(--bg);grid-template-columns:1fr;grid-template-rows:1fr 1fr;padding:env(safe-area-inset-top) 4px env(safe-area-inset-bottom)}
+ body.dancing .grid .card{min-height:0;display:flex;padding:2px}body.dancing .grid .card>:not(.stage){display:none}
+ body.dancing.portraitRef .grid{grid-template-columns:1fr 1fr;grid-template-rows:1fr}
+ body.dancing .stage{flex:1;min-height:0}body.dancing .stage canvas{height:100%;max-height:100%}
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Popping <span>Coach</span></h1>
+<div id="status">Cargando el detector de cuerpo…</div>
+<div class="row" id="modelFallback" hidden>
+  <span class="mut">Si descargaste el modelo <b>pose_landmarker_lite.task</b>, cargalo acá:</span><input type="file" id="modelFile" accept=".task">
+  <button id="retry">Reintentar</button>
+</div>
+<nav class="row">
+  <button data-tab="pose" class="on">Poses</button>
+  <button data-tab="move">Bailar</button>
+  <button data-tab="hits">Hits</button>
+  <button data-tab="lib">Tutoriales</button>
+  <button data-tab="guide">Guía</button>
+</nav>
+</header>
+<main>
+<div class="row" id="common">
+  <button id="camBtn" class="primary">Encender cámara</button><button id="flip">Cambiar cámara</button>
+  <label><input type="checkbox" id="voice" checked> Correcciones por voz</label>
+  <label>Imitar <select id="mirror"><option value="1">como espejo</option><option value="0">el mismo lado que el profesor</option></select></label>
+</div>
+
+<div class="grid">
+  <section class="card" id="refCard">
+    <h2>Referencia (tutorial)</h2>
+    <div class="row"><input type="file" id="refFile" accept="video/*,image/*"></div>
+    <div class="stage"><canvas id="refCv" width="640" height="480"></canvas></div>
+    <video id="refVid" class="off" playsinline muted preload="auto"></video>
+    <div id="refCtl" hidden>
+      <div class="row"><button id="play">▶ / ❚❚</button><button id="big" title="Ampliar">⤢</button><label>Velocidad <select id="speed"><option value="0.25">0,25x</option><option value="0.5">0,5x</option><option value="0.75">0,75x</option><option value="1" selected>1x</option></select></label><button id="back">−0,1 s</button><button id="fwd">+0,1 s</button><span id="time" class="mut"></span></div>
+      <input type="range" id="seek" min="0" max="1" step="0.01" value="0" style="width:100%">
+      <div class="row"><button id="mute" title="Sonido">🔊</button><input type="range" id="vol" min="0" max="1" step="0.05" value="0.8" style="flex:1;min-width:120px"><span id="volv" class="mut">80 %</span></div>
+      <p id="volNote" class="mut" hidden>En iPhone el volumen se cambia con los botones del teléfono.</p>
+    </div>
+    <p class="mut">Usá un video o foto con <b>una sola persona</b>, cuerpo entero, cámara fija y de frente.</p>
+  </section>
+  <section class="card">
+    <h2>Vos</h2>
+    <div class="stage"><canvas id="camCv" width="640" height="480"></canvas><div class="big" id="count"></div><div class="hud"><div id="hudLive"></div><div id="hudLast"></div></div></div>
+    <video id="cam" class="off" playsinline muted></video>
+    <p class="mut">Alejate hasta que se vean cabeza y pies. <span class="legend"><b>Rojo</b> = parte mal ubicada; la línea punteada amarilla muestra a dónde moverla.</span></p>
+  </section>
+</div>
+
+<section class="card tab" id="tab-pose" style="margin-top:12px">
+  <h2>Corrección de pose</h2>
+  <p class="mut">Pausá el tutorial en la pose que querés (o subí una foto). Sostené 85 puntos o más durante 1 segundo para lograrla.</p>
+  <div class="row"><button id="savePose">Guardar esta pose</button></div>
+  <div class="thumbs" id="poses"></div>
+  <div class="score" id="poseScore">–</div>
+  <ul id="tips"><li>Cargá una referencia y encendé la cámara.</li></ul>
+</section>
+
+<section class="card tab" id="tab-move" style="margin-top:12px" hidden>
+  <h2>Comparar un movimiento</h2>
+  <div class="row">
+    <label>Desde (s) <input type="number" id="from" value="0" min="0" step="0.1"></label><button id="markA">Marcar actual</button>
+    <label>Hasta (s) <input type="number" id="to" value="8" min="0" step="0.1"></label><button id="markB">Marcar actual</button>
+  </div>
+  <div class="row">
+    <button id="analyze">① Analizar tutorial</button>
+    <button id="attempt" class="primary" disabled>② Bailar y evaluar</button>
+  </div>
+  <p class="mut">Fragmentos de 4 a 15 segundos funcionan mejor. Hay 5 segundos de cuenta regresiva para ubicarte. La música no se reproduce desde el video: poné la tuya si querés.</p>
+  <div id="report"></div>
+  <canvas id="cmp" width="800" height="380" style="width:100%" hidden></canvas>
+</section>
+
+<section class="card tab" id="tab-hits" style="margin-top:12px" hidden>
+  <h2>Hits y paradas al ritmo</h2>
+  <p class="mut">La cámara no puede medir la contracción muscular. Mide el golpe visible: un movimiento corto y rápido, si cae en el beat y si frenás limpio después. Usá auriculares o volumen alto.</p>
+  <div class="row">
+    <label>BPM <input type="number" id="bpm" value="90" min="60" max="130"></label>
+    <label>Hit cada <select id="every"><option value="1">beat</option><option value="2" selected>2 beats</option><option value="4">4 beats</option></select></label>
+    <label>Sensibilidad <input type="range" id="sens" min="0.3" max="2" step="0.1" value="0.9"></label>
+    <label>Ajuste de latencia (ms) <input type="number" id="lat" value="100" step="10"></label>
+    <button id="hitBtn" class="primary">Empezar 16 hits</button>
+  </div>
+  <canvas id="energy" width="800" height="120" style="width:100%;background:#000;border-radius:8px"></canvas>
+  <div id="hitOut"></div>
+</section>
+
+<section class="card tab" id="tab-lib" style="margin-top:12px" hidden>
+  <h2>Everyday Popping</h2>
+  <p>Mirá las clases en su cuenta o su sitio:</p>
+  <p><a href="https://www.instagram.com/everydaypopping/" target="_blank" rel="noopener">Instagram @everydaypopping</a><br>
+  <a href="https://www.everydaypopping.com/online-classes" target="_blank" rel="noopener">Clases en everydaypopping.com</a></p>
+  <p class="mut">Esta app no está afiliada a Everyday Popping y no incluye sus videos.</p>
+  <h2>Mi biblioteca</h2>
+  <p class="mut">Agregá videos o fotos que tengas permiso de usar. Quedan guardados solo en este teléfono.</p>
+  <div class="row"><input id="libName" placeholder="Nombre (ej.: Fresno básico)"><input id="libLink" type="url" placeholder="Enlace de origen (opcional)"></div>
+  <div class="row"><input type="file" id="libFile" accept="video/*,image/*"></div>
+  <div id="libList"></div>
+</section>
+
+<section class="card tab" id="tab-guide" style="margin-top:12px" hidden>
+  <h2>Orden sugerido para empezar</h2>
+  <ol>
+    <li><b>Fresno (hit de brazos):</b> contraé y soltá antebrazos y tríceps en el beat. Practicalo en pestaña 3.</li>
+    <li><b>Hit de cuello, pecho y piernas:</b> de a uno, después combinados.</li>
+    <li><b>Dime stop:</b> frenar en seco, sin rebote. Mirá la nota de “parada limpia”.</li>
+    <li><b>Aislaciones:</b> cabeza, pecho y cadera moviéndose por separado. Usá la pestaña 1 con fotos de cada posición.</li>
+    <li><b>Wave de brazos:</b> analizá un fragmento al 50 % en la pestaña 2.</li>
+    <li><b>Combinaciones:</b> uní 8 tiempos y subí la velocidad cuando superes 80 puntos.</li>
+  </ol>
+  <p class="mut">Entrá en calor antes y no hagas hits con el cuello a máxima fuerza. Si duele, pará.</p>
+  <h2>Tu historial</h2><ul id="history"></ul>
+</section>
+</main>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const LIB='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35';
+const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
+let refPortrait=false,hudTab='',liveDet,refDet,modelBuf=null,camOn=false,refType=null,refImg=null,refPose=null,user=null,userT=0,tab='pose',busy=false,rec=null,refTrack=null,hit=null;
+const refVid=$('refVid'),cam=$('cam'),camCv=$('camCv'),refCv=$('refCv');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+
+/* ---------- geometría ---------- */
+// id, desde, hasta, nombre, parte que se mueve, lado (1 izq, -1 der, 0 centro), peso
+const SEG=[
+ ['armL',11,13,'Brazo izquierdo','el codo',1,1.2],['armR',12,14,'Brazo derecho','el codo',-1,1.2],
+ ['foreL',13,15,'Antebrazo izquierdo','la mano',1,1.2],['foreR',14,16,'Antebrazo derecho','la mano',-1,1.2],
+ ['handL',15,'hL','Mano izquierda','los dedos',1,.8],['handR',16,'hR','Mano derecha','los dedos',-1,.8],
+ ['thighL',23,25,'Pierna izquierda','la rodilla',1,1],['thighR',24,26,'Pierna derecha','la rodilla',-1,1],
+ ['shinL',25,27,'Pantorrilla izquierda','el pie',1,.8],['shinR',26,28,'Pantorrilla derecha','el pie',-1,.8],
+ ['torso','hip','sh','Torso','los hombros',0,1],['head','sh',0,'Cabeza','la cabeza',0,.6]];
+const SWAP={handL:'handR',handR:'handL',armL:'armR',armR:'armL',foreL:'foreR',foreR:'foreL',thighL:'thighR',thighR:'thighL',shinL:'shinR',shinR:'shinL',torso:'torso',head:'head'};
+function point(lm,i,w,h){
+  if(i==='sh'||i==='hip'){const [a,b]=i==='sh'?[11,12]:[23,24];const p=point(lm,a,w,h),q=point(lm,b,w,h);return{x:(p.x+q.x)/2,y:(p.y+q.y)/2,v:Math.min(p.v,q.v)}}
+  if(i==='hL'||i==='hR'){const [a,b]=i==='hL'?[19,17]:[20,18],p=point(lm,a,w,h),q=point(lm,b,w,h);return{x:(p.x+q.x)/2,y:(p.y+q.y)/2,v:Math.min(p.v,q.v)}}
+  return{x:lm[i].x*w,y:lm[i].y*h,v:lm[i].visibility??1}
+}
+function features(lm,w,h){
+  const f={};
+  for(const [id,a,b] of SEG){const p=point(lm,a,w,h),q=point(lm,b,w,h),d=Math.hypot(q.x-p.x,q.y-p.y);
+    const hd=id.startsWith('hand');if(Math.min(p.v,q.v)>(hd?.3:.5)&&d>(hd?3:1))f[id]=[(q.x-p.x)/d,(q.y-p.y)/d]}
+  return f
+}
+// lleva la referencia al lado del usuario
+function toUser(f,mirror){if(!mirror)return f;const o={};for(const k in f)o[SWAP[k]]=[-f[k][0],f[k][1]];return o}
+const angle=(a,b)=>Math.acos(Math.max(-1,Math.min(1,a[0]*b[0]+a[1]*b[1])))*180/Math.PI;
+const BAD=20;
+const toScore=deg=>Math.max(0,Math.min(100,100-(deg-8)*100/62));
+function compare(me,target){
+  let sum=0,wt=0;const parts=[];
+  for(const s of SEG){const id=s[0];if(!target[id])continue;
+    const seen=!!me[id],err=seen?angle(me[id],target[id]):90;
+    sum+=toScore(err)*s[6];wt+=s[6];parts.push({id,s,err,seen})}
+  return{score:wt?Math.round(sum/wt):null,parts}
+}
+function advice(p,me,target){
+  const [id,,,name,what,side]=p.s;
+  if(!p.seen)return`${name}: no se ve. Alejate o mejorá la luz.`;
+  const dx=target[id][0]-me[id][0],dy=target[id][1]-me[id][1];let how;
+  if(side===0)how=Math.abs(dx)>.05?`llevá ${what} hacia tu ${dx>0?'izquierda':'derecha'}`:`${dy<0?'enderezá':'bajá'} ${what}`;
+  else if(Math.abs(dy)>Math.abs(dx))how=`${dy<0?'subí':'bajá'} ${what}`;
+  else how=`${dx*side>0?'abrí hacia afuera':'cerrá hacia el centro'} ${what}`;
+  return`${name}: ${how} (${Math.round(p.err)}°)`
+}
+
+/* ---------- detector ---------- */
+async function init(){
+  $('status').textContent='Cargando el detector de cuerpo… (necesita internet)';
+  try{
+    const {FilesetResolver,PoseLandmarker}=await import(LIB+'/vision_bundle.mjs');
+    const files=await FilesetResolver.forVisionTasks(LIB+'/wasm');
+    const make=async mode=>{
+      const base=modelBuf?{modelAssetBuffer:modelBuf.slice()}:{modelAssetPath:MODEL};
+      try{return await PoseLandmarker.createFromOptions(files,{baseOptions:{...base,delegate:'GPU'},runningMode:mode,numPoses:1})}
+      catch{if(modelBuf)base.modelAssetBuffer=modelBuf.slice();return PoseLandmarker.createFromOptions(files,{baseOptions:{...base,delegate:'CPU'},runningMode:mode,numPoses:1})}
+    };
+    liveDet=await make('VIDEO');refDet=await make('IMAGE');
+    $('status').textContent='Detector listo. Todo se procesa en tu equipo.';$('modelFallback').hidden=true;
+    if(refType)detectRef();
+  }catch(e){$('status').textContent='No pude cargar el detector: '+e.message+'. Revisá la conexión.';$('modelFallback').hidden=false}
+}
+$('retry').onclick=init;
+$('modelFile').onchange=async e=>{if(e.target.files[0]){modelBuf=new Uint8Array(await e.target.files[0].arrayBuffer());init()}};
+
+/* ---------- dibujo ---------- */
+const BONES=[['armL',11,13],['foreL',13,15],['armR',12,14],['foreR',14,16],['thighL',23,25],['shinL',25,27],['thighR',24,26],['shinR',26,28],['torso',11,12],['torso',23,24],['torso',11,23],['torso',12,24],['handL',15,'hL'],['handR',16,'hR'],['head','sh',0]];
+// bad: ids de segmentos incorrectos, se dibujan en rojo
+function skeleton(c,lm,w,h,color,bad){
+  c.lineCap='round';const base=Math.max(3,w/160);
+  for(const [id,a,b] of BONES){const p=point(lm,a,w,h),q=point(lm,b,w,h),th=id.startsWith('hand')?.3:.5;if(p.v<th||q.v<th)continue;
+    const r=bad&&bad.has(id);c.strokeStyle=r?'#ff2d46':color;c.lineWidth=r?base*1.5:base;c.beginPath();c.moveTo(p.x,p.y);c.lineTo(q.x,q.y);c.stroke()}
+}
+function ghost(c,lm,w,h,parts,target){
+  c.setLineDash([8,8]);c.lineWidth=Math.max(3,w/170);c.strokeStyle='#ffd23d';
+  for(const p of parts){if(!p.seen||p.err<BAD)continue;const a=point(lm,p.s[1],w,h),b=point(lm,p.s[2],w,h),L=Math.hypot(b.x-a.x,b.y-a.y),d=target[p.id];
+    c.beginPath();c.moveTo(a.x,a.y);c.lineTo(a.x+d[0]*L,a.y+d[1]*L);c.stroke()}
+  c.setLineDash([])
+}
+function refSource(){return refType==='img'?refImg:refVid}
+function drawRef(){
+  const c=refCv.getContext('2d');
+  if(!refType){c.fillStyle='#a29db5';c.font='18px system-ui';c.textAlign='center';c.fillText('Subí un video o una imagen del tutorial',320,240);return}
+  const s=refSource(),w=s.videoWidth||s.naturalWidth,h=s.videoHeight||s.naturalHeight;if(!w)return;
+  const pr=h>w;if(pr!==refPortrait){refPortrait=pr;document.body.classList.toggle('portraitRef',pr);window.onOrient&&window.onOrient()}
+  if(refCv.width!==w||refCv.height!==h){refCv.width=w;refCv.height=h}
+  c.drawImage(s,0,0,w,h);if(refPose)skeleton(c,refPose.lm,w,h,'#c6ff3d',badRef)
+}
+let lastRef=0,lastRefTime=-1;
+function detectRef(){
+  if(!refDet||!refType||busy)return;
+  const s=refSource(),w=s.videoWidth||s.naturalWidth,h=s.videoHeight||s.naturalHeight;if(!w)return;
+  if(refType==='vid'&&s.readyState<2)return;
+  const lm=refDet.detect(s).landmarks[0];
+  refPose=lm?{lm,f:features(lm,w,h)}:null;lastRefTime=refVid.currentTime
+}
+$('refFile').onchange=e=>loadRef(e.target.files[0]);
+function loadRef(file){
+  if(!file||busy)return;const url=URL.createObjectURL(file);refPose=null;refTrack=null;$('attempt').disabled=true;
+  if(file.type.startsWith('image')){refVid.pause();refImg=new Image();refImg.onload=()=>{refType='img';$('refCtl').hidden=true;detectRef();if(refDet&&!refPose)$('status').textContent='No detecté una persona en la imagen.'};refImg.src=url}
+  else{refType='vid';refVid.src=url;refVid.load();$('refCtl').hidden=false;refVid.onloadedmetadata=()=>{refVid.currentTime=.01};refVid.onloadeddata=()=>{$('seek').max=refVid.duration;$('to').value=Math.min(8,refVid.duration).toFixed(1);detectRef()}}
+}
+refVid.onseeked=()=>{if(!busy)detectRef()};
+refVid.onerror=()=>$('status').textContent='Este navegador no puede abrir ese video. Probá con MP4 (H.264).';
+$('play').onclick=()=>{if(busy)return;refVid.playbackRate=+$('speed').value;refVid.paused?refVid.play():refVid.pause()};
+const step=d=>{if(!busy){refVid.pause();refVid.currentTime=Math.max(0,refVid.currentTime+d)}};
+$('back').onclick=()=>step(-.1);$('fwd').onclick=()=>step(.1);
+$('seek').oninput=e=>{if(!busy)refVid.currentTime=+e.target.value};
+$('markA').onclick=()=>$('from').value=refVid.currentTime.toFixed(1);
+$('markB').onclick=()=>$('to').value=refVid.currentTime.toFixed(1);
+
+/* ---------- sonido del video ---------- */
+let vol=store.get('pc_vol',.8),muted=false;
+refVid.volume=.5;if(Math.abs(refVid.volume-.5)>.01)$('volNote').hidden=false;
+function applyVol(){refVid.muted=muted;try{refVid.volume=vol}catch{}$('vol').value=vol;$('volv').textContent=Math.round(vol*100)+' %';$('mute').textContent=muted||vol===0?'🔇':'🔊'}
+$('vol').oninput=e=>{vol=+e.target.value;if(vol>0)muted=false;store.set('pc_vol',vol);applyVol()};
+$('mute').onclick=()=>{muted=!muted;applyVol()};
+$('speed').onchange=()=>{refVid.playbackRate=+$('speed').value};
+$('big').onclick=()=>$('refCard').classList.toggle('bigRef');
+applyVol();
+
+/* ---------- estadísticas en pantalla ---------- */
+let badRef=null,lastHud=0;const lastHudBy={};
+const col=v=>v>=85?'var(--acc)':v>=60?'var(--mid)':'var(--bad)';
+const chip=(l,v,c)=>`<span class="chip">${l} <b${c?` style="color:${c}"`:''}>${v}</b></span>`;
+function setLast(k,html){lastHudBy[k]=html;if(tab===k)$('hudLast').innerHTML=html}
+function hudUpdate(r,bad,now){
+  if(now-lastHud<200)return;lastHud=now;
+  const names=r.parts.filter(p=>bad.has(p.id)).sort((a,b)=>b.err-a.err).slice(0,2).map(p=>p.s[3]);
+  let h=chip('Puntaje',r.score===null?'–':r.score,r.score===null?'':col(r.score));
+  if(rec&&rec.n)h+=chip('Promedio',Math.round(rec.sum/rec.n),col(rec.sum/rec.n))+chip('Tiempo',Math.max(0,refVid.currentTime-refTrack.a).toFixed(1)+'/'+(refTrack.b-refTrack.a).toFixed(1)+' s');
+  h+=chip('En rojo',bad.size,bad.size?'var(--bad)':'var(--acc)');
+  if(names.length)h+=`<span class="hn">Corregir: ${names.join(', ')}</span>`;
+  $('hudLive').innerHTML=h
+}
+
+/* ---------- cámara y bucle ---------- */
+let facing='user',wake=null;
+async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}catch{}}
+function stopCam(){cam.srcObject?.getTracks().forEach(t=>t.stop());camOn=false;user=null;wake?.release().catch(()=>{});$('camBtn').textContent='Encender cámara'}
+async function startCam(){
+  if(!navigator.mediaDevices){$('status').textContent='La cámara solo funciona si la app se abre con https://';return}
+  try{cam.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:refPortrait?480:640},height:{ideal:refPortrait?640:480},facingMode:facing}});await cam.play();camOn=true;$('camBtn').textContent='Apagar cámara';keepAwake()}
+  catch(e){$('status').textContent='No pude abrir la cámara ('+e.name+'). Revisá los permisos del navegador.'}
+}
+$('camBtn').onclick=()=>{if(window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance(' '));camOn?stopCam():startCam()};
+$('flip').onclick=async()=>{if(busy||hit)return;facing=facing==='user'?'environment':'user';if(camOn){stopCam();await startCam()}};
+window.onOrient=async()=>{if(camOn&&!busy&&!hit){stopCam();await startCam()}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&camOn)keepAwake()});
+let lastFrame=-1;
+function loop(){
+  const now=performance.now();
+  if(hudTab!==tab){hudTab=tab;$('hudLast').innerHTML=lastHudBy[tab]||'';$('hudLive').innerHTML=''}
+  if(refType){if(!refVid.paused&&!busy&&now-lastRef>100&&refVid.currentTime!==lastRefTime&&!rec){detectRef();lastRef=now}
+    if(rec&&refTrack){const r=nearest(refTrack.frames,refVid.currentTime);refPose={lm:r.lm,f:r.f}}drawRef();
+    if(refType==='vid'){$('seek').value=refVid.currentTime;$('time').textContent=refVid.currentTime.toFixed(1)+' / '+(refVid.duration||0).toFixed(1)+' s'}}
+  if(camOn&&cam.readyState>=2&&cam.currentTime!==lastFrame){
+    lastFrame=cam.currentTime;const w=cam.videoWidth,h=cam.videoHeight;
+    if(camCv.width!==w||camCv.height!==h){camCv.width=w;camCv.height=h}
+    const c=camCv.getContext('2d');c.save();c.translate(w,0);c.scale(-1,1);c.drawImage(cam,0,0,w,h);
+    const lm=liveDet&&liveDet.detectForVideo(cam,now).landmarks[0];
+    user=lm?{lm,f:features(lm,w,h),w,h}:null;userT=now;
+    if(user){
+      if((tab==='pose'||tab==='move')&&refPose){const mir=$('mirror').value==='1',t=toUser(refPose.f,mir),r=compare(user.f,t),bad=new Set(r.parts.filter(p=>p.seen&&p.err>BAD).map(p=>p.id));
+        badRef=new Set([...bad].map(id=>mir?SWAP[id]:id));skeleton(c,lm,w,h,'#5ec8ff',bad);ghost(c,lm,w,h,r.parts,t);
+        if(rec&&!refVid.paused&&r.score!==null){rec.sum+=r.score;rec.n++}
+        if(tab==='pose')showPose(r,t,now);hudUpdate(r,bad,now)}
+      else{skeleton(c,lm,w,h,'#5ec8ff');badRef=null;if(tab!=='hits'&&now-lastHud>200){lastHud=now;$('hudLive').textContent='Sin referencia: cargá un video o una foto'}}
+      if(rec&&!refVid.paused){rec.frames.push({t:refVid.currentTime,f:user.f,lm});
+        if(refVid.currentTime-rec.lastShot>.25){rec.lastShot=refVid.currentTime;rec.shots.push({t:refVid.currentTime,img:snap()})}}
+      if(hit)hitFrame(user,now)
+    }
+    c.restore();
+    if(!user){if(tab==='pose')$('poseScore').textContent='–';if(!(tab==='hits'&&hit)&&now-lastHud>200){lastHud=now;$('hudLive').textContent='No te veo: alejate para que entre todo el cuerpo'}}
+  }
+  requestAnimationFrame(loop)
+}
+function snap(){const k=document.createElement('canvas');k.width=240;k.height=Math.round(240*cam.videoHeight/cam.videoWidth);const x=k.getContext('2d');x.translate(k.width,0);x.scale(-1,1);x.drawImage(cam,0,0,k.width,k.height);return k.toDataURL('image/jpeg',.7)}
+function say(t){if(refType==='vid'&&!refVid.paused&&!refVid.muted&&refVid.volume>0)return;if($('voice').checked&&window.speechSynthesis&&!speechSynthesis.speaking){const u=new SpeechSynthesisUtterance(t);u.lang='es-AR';u.rate=1.1;speechSynthesis.speak(u)}}
+
+/* ---------- 1: poses ---------- */
+let lastUI=0,lastSay=0,holdFrom=0,won=false;
+function showPose(r,t,now){
+  if(r.score===null){$('poseScore').textContent='–';return}
+  if(r.score>=85){holdFrom=holdFrom||now;if(!won&&now-holdFrom>1000){won=true;say('¡Muy bien! Pose lograda.');log('Pose lograda: '+r.score+' puntos');setLast('pose',chip('Pose lograda',r.score+' ✓','var(--acc)'))}}
+  else{holdFrom=0;if(r.score<75)won=false}
+  if(now-lastUI<300)return;lastUI=now;
+  $('poseScore').textContent=r.score+(won?' ✓':'');$('poseScore').style.color=r.score>=85?'var(--acc)':r.score>=60?'var(--mid)':'var(--bad)';
+  const bad=r.parts.filter(p=>p.err>BAD).sort((a,b)=>b.err*b.s[6]-a.err*a.s[6]).slice(0,3);
+  const msgs=bad.map(p=>advice(p,user.f,t));
+  $('tips').innerHTML=(msgs.length?msgs:['Pose muy parecida. Sostenela.']).map(m=>`<li>${m}</li>`).join('');
+  if(msgs.length&&!won&&now-lastSay>3500){lastSay=now;say(msgs[0].replace(/\(.*\)/,''))}
+}
+let poses=store.get('pc_poses',[]);
+function renderPoses(){
+  $('poses').innerHTML='';
+  poses.forEach((p,i)=>{const fg=document.createElement('figure');fg.innerHTML=`<img src="${p.img}" alt="Pose ${i+1}"><button>Borrar</button>`;
+    fg.querySelector('img').onclick=()=>{if(busy)return;refVid.pause();const im=new Image();im.onload=()=>{refImg=im;refType='img';$('refCtl').hidden=true;refPose={lm:p.lm,f:p.f};won=false};im.src=p.img};
+    fg.querySelector('button').onclick=()=>{poses.splice(i,1);store.set('pc_poses',poses);renderPoses()};$('poses').append(fg)})
+}
+$('savePose').onclick=()=>{
+  if(!refPose){$('status').textContent='Primero cargá una referencia donde se detecte una persona.';return}
+  const k=document.createElement('canvas'),s=refSource(),w=s.videoWidth||s.naturalWidth,h=s.videoHeight||s.naturalHeight;k.width=360;k.height=Math.round(360*h/w);k.getContext('2d').drawImage(s,0,0,k.width,k.height);
+  poses.push({img:k.toDataURL('image/jpeg',.7),f:refPose.f,lm:refPose.lm});store.set('pc_poses',poses);renderPoses()
+};
+
+/* ---------- 2: movimientos ---------- */
+const seekTo=t=>new Promise(res=>{if(Math.abs(refVid.currentTime-t)<.001)return res();const done=()=>{refVid.removeEventListener('seeked',done);res()};refVid.addEventListener('seeked',done);refVid.currentTime=t});
+$('analyze').onclick=async()=>{
+  if(busy)return;if(refType!=='vid'||!refDet){$('report').textContent='Cargá un video de tutorial y esperá a que el detector esté listo.';return}
+  const a=Math.max(0,+$('from').value),b=Math.min(refVid.duration,+$('to').value);
+  if(!(b-a>=1&&b-a<=30)){$('report').textContent='El fragmento tiene que durar entre 1 y 30 segundos.';return}
+  busy=true;refVid.pause();$('attempt').disabled=true;const frames=[];
+  try{for(let t=a;t<=b;t+=1/15){await seekTo(t);const lm=refDet.detect(refVid).landmarks[0];
+      if(lm){const f=features(lm,refVid.videoWidth,refVid.videoHeight);frames.push({t,f,lm});refPose={lm,f}}else refPose=null;
+      $('report').textContent=`Analizando… ${Math.round((t-a)/(b-a)*100)} %`;await sleep(0)}
+    const total=Math.floor((b-a)*15)+1;
+    if(frames.length<total*.6){$('report').textContent='Detecté a la persona en muy pocos cuadros. Elegí un fragmento con cuerpo entero visible.';refTrack=null}
+    else{refTrack={a,b,frames,w:refVid.videoWidth,h:refVid.videoHeight};$('report').textContent=`Listo: ${frames.length} cuadros analizados.`;$('attempt').disabled=false}
+    await seekTo(a)
+  }finally{busy=false}
+};
+$('attempt').onclick=async()=>{
+  if(busy||!refTrack)return;if(!camOn){$('report').textContent='Encendé la cámara primero.';return}
+  busy=true;document.body.classList.add('dancing');$('attempt').disabled=true;$('cmp').hidden=true;
+  const {a,b}=refTrack,speed=+$('speed').value,mirror=$('mirror').value==='1';
+  try{refVid.pause();await seekTo(a);
+    for(let n=5;n>0;n--){$('count').textContent=n;say(String(n));await sleep(1000)}
+    $('count').textContent='';rec={frames:[],shots:[],lastShot:-9,sum:0,n:0};refVid.playbackRate=speed;
+    try{await refVid.play()}catch{muted=true;applyVol();$('status').textContent='El navegador bloqueó el sonido: se reproduce sin audio. Tocá 🔇 para activarlo.';await refVid.play()}
+    const limit=performance.now()+(b-a)/speed*1000+4000;
+    while(refVid.currentTime<b&&!refVid.ended&&performance.now()<limit&&camOn)await sleep(30);
+    refVid.pause();const data=rec;rec=null;data.mirror=mirror;evaluate(data,mirror,speed)
+  }catch(e){$('report').textContent='No pude reproducir el video: '+e.message}
+  finally{document.body.classList.remove('dancing');rec=null;busy=false;$('attempt').disabled=false;$('count').textContent='';if(!refVid.seeking)detectRef()}
+};
+function nearest(arr,t){let lo=0,hi=arr.length-1;while(lo<hi){const m=(lo+hi)>>1;arr[m].t<t?lo=m+1:hi=m}if(lo&&t-arr[lo-1].t<arr[lo].t-t)lo--;return arr[lo]}
+// prueba desfases para separar "llego tarde" de "pose incorrecta"
+function align(user,ref,mirror,speed){
+  let best=null;
+  for(let ms=-600;ms<=800;ms+=40){const lag=ms/1000*speed,rows=[];
+    for(const u of user){const r=nearest(ref,u.t-lag);if(Math.abs(r.t-(u.t-lag))>.2)continue;const t=toUser(r.f,mirror),c=compare(u.f,t);if(c.score!==null)rows.push({u,r,t,...c})}
+    if(rows.length<user.length*.6)continue;
+    const mean=rows.reduce((s,x)=>s+x.score,0)/rows.length,adj=mean-Math.abs(ms)/1000;
+    if(!best||adj>best.adj)best={ms,rows,mean,adj}}
+  return best
+}
+function motion(frames){let sum=0,dt=0;for(let i=1;i<frames.length;i++){const d=frames[i].t-frames[i-1].t;if(d<=0||d>.3)continue;let m=0,n=0;for(const k in frames[i].f)if(frames[i-1].f[k]){m+=angle(frames[i].f[k],frames[i-1].f[k]);n++}if(n){sum+=m/n;dt+=d}}return dt?sum/dt:0}
+function evaluate(data,mirror,speed){
+  const best=data.frames.length>10&&align(data.frames,refTrack.frames,mirror,speed);
+  if(!best){$('report').textContent='No te pude ver lo suficiente. Revisá la distancia y la luz.';return}
+  const score=Math.round(best.mean),per={};
+  for(const row of best.rows)for(const p of row.parts){(per[p.id]=per[p.id]||{e:0,n:0,name:p.s[3]});per[p.id].e+=toScore(p.err);per[p.id].n++}
+  const list=Object.values(per).map(p=>({name:p.name,v:Math.round(p.e/p.n)})).sort((x,y)=>x.v-y.v);
+  const ratio=motion(data.frames)/(motion(refTrack.frames)||1);
+  const timing=Math.abs(best.ms)<=120?'Buen timing.':best.ms>0?`Vas tarde unos ${best.ms} ms.`:`Te adelantás unos ${-best.ms} ms.`;
+  const energy=ratio<.7?'Te movés bastante menos que la referencia: ampliá y marcá más.':ratio>1.4?'Hay mucho movimiento de más: aislá y frená limpio.':'La cantidad de movimiento es parecida.';
+  const worst=[];for(const r of [...best.rows].sort((x,y)=>x.score-y.score)){if(worst.every(w=>Math.abs(w.u.t-r.u.t)>1))worst.push(r);if(worst.length===3)break}
+  $('report').innerHTML=`<div class="score">${score}<small> / 100</small></div><p>${timing} ${energy}</p>`+list.map(p=>`<div class="bar"><span>${p.name}</span><span><i style="width:${p.v}%;background:${p.v>=80?'var(--acc)':p.v>=60?'var(--mid)':'var(--bad)'}"></i></span><b>${p.v}</b></div>`).join('')+'<h2 style="margin-top:12px">Momentos a corregir (tocá uno)</h2><div class="row" id="worst"></div><ul id="fix"></ul>';
+  worst.forEach(r=>{const btn=document.createElement('button');btn.textContent=`${r.r.t.toFixed(1)} s · ${r.score} pts`;btn.onclick=()=>showMoment(r,data);$('worst').append(btn)});
+  setLast('move',chip('Puntaje',score,col(score))+chip('Ritmo',timing.replace(/\.$/,''))+chip('Movimiento',Math.round(ratio*100)+'%')+'<span class="hn">Más flojo: '+list.slice(0,3).map(p=>p.name+' '+p.v).join(' · ')+'</span>');showMoment(worst[0],data);log(`Movimiento (${(refTrack.b-refTrack.a).toFixed(1)} s al ${speed*100} %): ${score} puntos`);say(`${score} puntos. ${timing}`)
+}
+function showMoment(row,data){
+  const badU=new Set(row.parts.filter(p=>p.seen&&p.err>BAD).map(p=>p.id)),badR=new Set([...badU].map(id=>data.mirror?SWAP[id]:id));
+  $('fix').innerHTML=row.parts.filter(p=>p.err>BAD).sort((a,b)=>b.err-a.err).slice(0,4).map(p=>`<li>${advice(p,row.u.f,row.t)}</li>`).join('')||'<li>Sin errores grandes.</li>';
+  if(!busy&&refType==='vid')refVid.currentTime=row.r.t;
+  const cv=$('cmp'),c=cv.getContext('2d');cv.hidden=false;c.clearRect(0,0,800,380);
+  c.fillStyle='#f1eef8';c.font='16px system-ui';c.fillText('Tutorial',10,20);c.fillText('Vos (espejado) · rojo = corregir',420,20);
+  const place=(w,h,x)=>{const k=Math.min(390/w,350/h);return{W:w*k,H:h*k,X:x+(390-w*k)/2}};
+  const q=place(refTrack.w,refTrack.h,0);c.save();c.translate(q.X,30);c.fillStyle='#000';c.fillRect(0,0,q.W,q.H);skeleton(c,row.r.lm,q.W,q.H,'#c6ff3d',badR);c.restore();
+  const shot=data.shots.length&&nearest(data.shots,row.u.t);if(!shot)return;
+  const im=new Image();im.onload=()=>{const p=place(im.width,im.height,410);c.save();c.translate(p.X,30);c.drawImage(im,0,0,p.W,p.H);skeleton(c,row.u.lm.map(m=>({...m,x:1-m.x})),p.W,p.H,'#5ec8ff',badU);c.restore()};im.src=shot.img
+}
+
+/* ---------- 3: hits ---------- */
+const JOINTS=[0,11,12,13,14,15,16,23,24,25,26];
+function hitFrame(u,now){
+  const sh=point(u.lm,'sh',u.w,u.h),hp=point(u.lm,'hip',u.w,u.h),torso=Math.hypot(sh.x-hp.x,sh.y-hp.y);if(torso<20)return;
+  const pts=JOINTS.map(i=>point(u.lm,i,u.w,u.h));
+  if(hit.prev){const dt=(now-hit.prev.t)/1000;if(dt>0&&dt<.25){
+    const v=pts.map((p,i)=>p.v>.5&&hit.prev.pts[i].v>.5?Math.hypot(p.x-hit.prev.pts[i].x,p.y-hit.prev.pts[i].y)/torso/dt:0).sort((a,b)=>b-a);
+    hit.s.push({t:now,v:(v[0]+v[1]+v[2]+v[3])/4})}}
+  hit.prev={t:now,pts};drawEnergy();
+  if(now-lastHud>200){lastHud=now;const n=hit.targets.filter(x=>x<=now).length,l=hit.s[hit.s.length-1];$('hudLive').innerHTML=chip('Hit',n?Math.min(16,n)+'/16':'Preparate…')+chip('Energía',l?l.v.toFixed(1):'0')}
+}
+function drawEnergy(){const c=$('energy').getContext('2d'),end=performance.now();c.clearRect(0,0,800,120);
+  c.fillStyle='#322f40';for(const b of hit.beats)c.fillRect(800-(end-b)/5000*800,0,2,120);
+  c.strokeStyle='#c6ff3d';c.beginPath();hit.s.filter(p=>end-p.t<5000).forEach((p,i)=>{const x=800-(end-p.t)/5000*800,y=118-Math.min(1,p.v/5)*115;i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke()}
+// busca el pico de velocidad cercano a cada beat y mide cuánto frenás después
+function scoreHits(samples,beats,sens,lat,window_){
+  return beats.map(b=>{const near=samples.filter(s=>Math.abs(s.t-lat-b)<=window_);let pk=null;for(const s of near)if(!pk||s.v>pk.v)pk=s;
+    if(!pk||pk.v<sens)return null;const after=samples.filter(s=>s.t-pk.t>100&&s.t-pk.t<350);if(!after.length)return null;
+    const rest=after.reduce((a,s)=>a+s.v,0)/after.length;
+    return{off:Math.round(pk.t-lat-b),stop:Math.round(100*Math.max(0,Math.min(1,(1-rest/pk.v)/.8)))}})
+}
+let audio;
+function click(when,accent){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=accent?1200:500;g.gain.setValueAtTime(accent?.7:.25,when);g.gain.exponentialRampToValueAtTime(.001,when+.08);o.connect(g).connect(audio.destination);o.start(when);o.stop(when+.09)}
+$('hitBtn').onclick=async()=>{
+  if(hit||busy)return;if(!camOn||!liveDet){$('hitOut').textContent='Encendé la cámara y esperá a que cargue el detector.';return}
+  const bpm=Math.max(60,Math.min(130,+$('bpm').value||90)),every=+$('every').value,gap=60/bpm;
+  audio=audio||new AudioContext();await audio.resume();$('hitBtn').disabled=true;
+  const t0=audio.currentTime+.2,p0=performance.now()+200,lead=8,total=lead+16*every,beats=[],targets=[];
+  for(let i=0;i<total;i++){const on=i>=lead&&(i-lead)%every===0;click(t0+i*gap,on);beats.push(p0+i*gap*1000);if(on)targets.push(p0+i*gap*1000)}
+  hit={s:[],beats,targets,prev:null};$('hitOut').textContent='8 beats de entrada. Después, hit en cada sonido agudo.';
+  await sleep(total*gap*1000+800);
+  const res=scoreHits(hit.s,targets,+$('sens').value,+$('lat').value,Math.min(250,gap*450)),ok=res.filter(Boolean);hit=null;$('hudLive').innerHTML='';$('hitBtn').disabled=false;
+  if(!ok.length){$('hitOut').textContent='No detecté hits. Bajá la sensibilidad o marcá el golpe con más claridad.';return}
+  const avg=f=>Math.round(ok.reduce((a,x)=>a+f(x),0)/ok.length),off=avg(x=>x.off),spread=avg(x=>Math.abs(x.off)),stop=avg(x=>x.stop);
+  const tip=[ok.length<12?'Faltaron hits: marcá cada golpe.':'',Math.abs(off)>60?(off>0?'Tendés a llegar tarde.':'Tendés a adelantarte.'):'',spread>100?'El ritmo es irregular: bajá los BPM.':'',stop<65?'Frená más seco: soltá la tensión sin que el brazo siga viajando.':'Paradas limpias.'].filter(Boolean).join(' ');
+  setLast('hits',chip('Hits',ok.length+'/16',col(ok.length/16*100))+chip('Desvío',spread+' ms')+chip('Parada limpia',stop+'/100',col(stop)));
+  $('hitOut').innerHTML=`<div class="score">${ok.length}/16</div><p>Desvío promedio: ${spread} ms (tendencia ${off>0?'+':''}${off} ms) · Parada limpia: ${stop}/100</p><p>${tip}</p>`;
+  log(`Hits a ${bpm} BPM: ${ok.length}/16, desvío ${spread} ms, parada ${stop}`);say(`${ok.length} de 16. ${tip}`)
+};
+
+/* ---------- biblioteca (IndexedDB) ---------- */
+function db(){return new Promise((ok,no)=>{const r=indexedDB.open('popping',1);r.onupgradeneeded=()=>r.result.createObjectStore('v',{keyPath:'id',autoIncrement:true});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+async function tx(mode,fn){const d=await db();return new Promise((ok,no)=>{const t=d.transaction('v',mode),q=fn(t.objectStore('v'));t.oncomplete=()=>{d.close();ok(q.result)};t.onerror=t.onabort=()=>{d.close();no(t.error)}})}
+async function renderLib(){
+  const box=$('libList');
+  try{const items=await tx('readonly',o=>o.getAll());box.textContent=items.length?'':'Todavía no agregaste tutoriales.';
+    for(const it of items){const row=document.createElement('div');row.className='lib';const name=document.createElement('b');name.textContent=it.name;row.append(name);
+      if(/^https?:\/\//i.test(it.link)){const l=document.createElement('a');l.href=it.link;l.target='_blank';l.rel='noopener';l.textContent='Origen';row.append(l)}
+      const use=document.createElement('button');use.textContent='Practicar';use.className='primary';use.onclick=()=>{loadRef(it.file);openTab('move');scrollTo(0,0)};
+      const del=document.createElement('button');del.textContent='Borrar';del.onclick=async()=>{if(del.textContent==='Borrar'){del.textContent='¿Seguro?';return}await tx('readwrite',o=>o.delete(it.id));renderLib()};
+      row.append(use,del);box.append(row)}
+  }catch{box.textContent='Este navegador no permite guardar videos.'}
+}
+$('libFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{await tx('readwrite',o=>o.add({name:$('libName').value.trim()||f.name,link:$('libLink').value.trim(),file:f}));$('libName').value=$('libLink').value='';navigator.storage?.persist?.();renderLib()}
+  catch{$('status').textContent='No pude guardar el video. Puede faltar espacio.'}
+  e.target.value=''};
+
+/* ---------- varios ---------- */
+function log(t){const h=store.get('pc_log',[]);h.unshift(new Date().toLocaleDateString('es-AR')+' · '+t);store.set('pc_log',h.slice(0,30));renderLog()}
+function renderLog(){const h=store.get('pc_log',[]);$('history').innerHTML=h.map(x=>`<li>${x}</li>`).join('')||'<li>Todavía no hay prácticas.</li>'}
+function openTab(name){tab=name;const b=document.querySelector(`[data-tab=${name}]`);document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.tab').forEach(s=>s.hidden=s.id!=='tab-'+tab);$('refCard').hidden=tab==='hits';$('common').hidden=tab==='lib'||tab==='guide';document.querySelector('.grid').hidden=tab==='lib'||tab==='guide'}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+renderLib();
+renderPoses();renderLog();init();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
